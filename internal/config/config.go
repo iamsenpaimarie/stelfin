@@ -57,6 +57,12 @@ type Config struct {
 	// TreasurySeed is the treasury's secret seed. See the warning on Load.
 	TreasurySeed string
 
+	// SanctionsList is a file of addresses no payment may go to. Empty means
+	// screening is off. SanctionsMaxAge is how old the file may be before
+	// payments stop; zero is any age.
+	SanctionsList   string
+	SanctionsMaxAge time.Duration
+
 	// WebAuthSeed signs SEP-10 challenges.
 	//
 	// Optional: without it a deployment simply cannot link addresses, and says
@@ -330,6 +336,13 @@ func Load() (*Config, error) {
 	default:
 		return nil, errors.New("config: STELFIN_NETWORK must be testnet or public")
 	}
+
+	c.SanctionsList = strings.TrimSpace(os.Getenv("STELFIN_SANCTIONS_LIST"))
+	maxAge, err := time.ParseDuration(opt("STELFIN_SANCTIONS_MAX_AGE", "168h"))
+	if err != nil || maxAge < 0 {
+		return nil, errors.New("config: STELFIN_SANCTIONS_MAX_AGE must be a duration like 168h, or 0")
+	}
+	c.SanctionsMaxAge = maxAge
 
 	grace, err := time.ParseDuration(opt("STELFIN_SHUTDOWN_GRACE", "20s"))
 	if err != nil {

@@ -216,6 +216,9 @@ func (s *Service) refusedOnChain(
 		token   *api.TokenRefusal
 		said    *api.RefusalError
 	)
+	if reply, ok := screeningRefusal(err); ok {
+		return true, r.reply(ctx, reply)
+	}
 	switch {
 	case err == nil:
 		return false, nil

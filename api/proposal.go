@@ -181,6 +181,15 @@ func (s *Service) openProposal(
 	ctx context.Context, scope Scope, org store.Org, treasury store.Treasury,
 	kind string, ops []txnbuild.Operation, memo string, amount money.Stroops, by store.MemberID,
 ) (*ProposalView, error) {
+	// Everyone the proposal pays, before there is anything for a signer to see.
+	for _, op := range ops {
+		if p, ok := op.(*txnbuild.Payment); ok {
+			if err := s.screen(p.Destination); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	tx, err := s.settle.Build(ctx, settlement.BuildRequest{
 		Source:     treasury.Address,
 		Operations: ops,
@@ -350,6 +359,10 @@ func (s *Service) Approve(
 	if err != nil {
 		return nil, err
 	}
+	// Nobody's signature is collected for a payment to a listed payee.
+	if err := s.screenTx(proposal.XDR, treasury.Address); err != nil {
+		return nil, err
+	}
 
 	returned, err := transactionFrom(signedXDR)
 	if err != nil {
@@ -430,6 +443,10 @@ func (s *Service) ExecuteProposal(
 	}
 	if !view.Weighed() {
 		return nil, fmt.Errorf("%w: %d of %d", ErrNotEnoughSignatures, view.Have, view.Need)
+	}
+	// A payee may have been listed since this was proposed and signed.
+	if err := s.screenTx(view.Proposal.XDR, view.Treasury.Address); err != nil {
+		return nil, err
 	}
 	// The treasury's own rules, checked again here and not only when it was
 	// proposed: a payee's hold, the list and the tiers are what they are now.

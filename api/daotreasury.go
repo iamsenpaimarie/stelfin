@@ -777,6 +777,9 @@ func (s *Service) ProposeOnChain(
 	ctx context.Context, scope Scope, treasury store.Treasury, member store.Member,
 	action treasuryabi.Action, note string,
 ) (*PreparedCall, error) {
+	if err := s.screenAction(action); err != nil {
+		return nil, err
+	}
 	note = strings.TrimSpace(note)
 	memo := noteMemo(note)
 
@@ -808,6 +811,10 @@ func (s *Service) VoteOnChain(
 	}
 	vote := "against"
 	if approve {
+		// Voting against a listed payee stays possible.
+		if err := s.screenAction(proposal.Action); err != nil {
+			return nil, err
+		}
 		vote = "for"
 	}
 	return s.prepareMemberCall(ctx, scope, memberCall{
@@ -845,6 +852,9 @@ func (s *Service) SpendOnChain(
 ) (*PreparedCall, error) {
 	who, err := memberArg(member)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.screen(to); err != nil {
 		return nil, err
 	}
 	token, tokenArg, err := s.tokenOf(asset)
@@ -1171,6 +1181,15 @@ func (s *Service) ExecuteOnChain(
 	cfg, err := s.relayFor(scope, treasury)
 	if err != nil {
 		return settlement.Result{}, err
+	}
+	if s.cfg.Screening != nil {
+		proposal, err := s.ChainProposalByID(ctx, scope, treasury, id)
+		if err != nil {
+			return settlement.Result{}, err
+		}
+		if err := s.screenAction(proposal.Action); err != nil {
+			return settlement.Result{}, err
+		}
 	}
 	return s.relay(ctx, cfg, treasury.Address, "execute", treasuryabi.U32(id))
 }

@@ -108,6 +108,12 @@ func (s *Service) Submit(
 		return SubmitResult{}, fmt.Errorf("api: hash transaction: %w", err)
 	}
 
+	// Before the claim, so a refusal leaves nothing half done.
+	source := inner.SourceAccount()
+	if err := s.screen(destinationsOf(inner, source.AccountID)...); err != nil {
+		return SubmitResult{}, err
+	}
+
 	if err := s.authorise(ctx, scope, hash); err != nil {
 		return SubmitResult{}, err
 	}

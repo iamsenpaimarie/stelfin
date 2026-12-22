@@ -156,6 +156,8 @@ descriptions; the essentials:
 | `STELFIN_NETWORK`                | No       | `testnet` (default) or `public`.                                                        |
 | `STELFIN_TREASURY_SEED`          | Yes      | Pays fees, sponsors reserves. Testnet-only as an env var — move to KMS/HSM for mainnet. |
 | `STELFIN_ASSET_CODE` / `_ISSUER` | Yes      | The asset users transact in (network-specific issuer).                                  |
+| `STELFIN_SANCTIONS_LIST`         | No       | File of addresses no payment may go to. Off when unset. See docs/architecture.md.        |
+| `STELFIN_SANCTIONS_MAX_AGE`      | No       | How old that file may be before payments stop. Default `168h`; `0` for any age.          |
 | `STELFIN_WEBAUTH_SEED`           | With a chat platform | Signs SEP-10 challenges. Must differ from the treasury seed. Required once Telegram or Discord is configured: without it nobody can link a wallet or a treasury. |
 | `STELFIN_TELEGRAM_BOT_TOKEN`     | No       | Telegram bot token. Required together with the webhook secret.                          |
 | `STELFIN_TELEGRAM_WEBHOOK_SECRET`| No       | Echoed back on every delivery — Telegram does not sign, so this authenticates it. ≥32. stelfin registers the webhook itself at start. |

@@ -340,6 +340,9 @@ func describePolicy(state *api.PolicyState) string {
 func policyRefusal(treasury store.Treasury, err error) (reply string, ok bool) {
 	var hold *api.PayeeOnHoldError
 	var short *api.PolicyError
+	if reply, ok := screeningRefusal(err); ok {
+		return reply, true
+	}
 	switch {
 	case errors.As(err, &hold):
 		return fmt.Sprintf(
@@ -390,4 +393,22 @@ func (s *Service) policyCommands() []*command {
 			run:     func(ctx context.Context, s *Service, r *request) error { return s.policy(ctx, r) },
 		},
 	}
+}
+
+// screeningRefusal words what payee screening says, for a chat reply. ok is
+// false for an error that is not screening's.
+func screeningRefusal(err error) (reply string, ok bool) {
+	var hit *api.PayeeScreenedError
+	switch {
+	case errors.As(err, &hit):
+		reply = fmt.Sprintf("%s is on this deployment's sanctions list, so it can't be paid.", hit.Address)
+		if hit.Label != "" {
+			reply += " The list says: " + hit.Label + "."
+		}
+		return reply + " Tell whoever runs stelfin for you if you think that is a mistake.", true
+	case errors.Is(err, api.ErrScreeningUnavailable):
+		return "Payees are screened here and the sanctions list can't be used right now, so no " +
+			"payment can go ahead. Whoever runs stelfin for you needs to update it.", true
+	}
+	return "", false
 }

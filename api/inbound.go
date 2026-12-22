@@ -189,6 +189,10 @@ func (s *Service) replyWithProblem(ctx context.Context, out Replier, m chat.Inbo
 
 	var body string
 	switch {
+	case errors.As(cause, new(*PayeeScreenedError)):
+		body = "That payee is on this deployment's sanctions list, so nothing was built or sent."
+	case errors.Is(cause, ErrScreeningUnavailable):
+		body = "Payees are screened here and the sanctions list can't be used right now. Nothing was sent."
 	case errors.As(cause, &ambiguous):
 		// None of these is a question. Each message is read on its own, so an
 		// answer to "which one did you mean?" would arrive as a new message

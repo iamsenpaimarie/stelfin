@@ -255,3 +255,22 @@ func TestParseHold(t *testing.T) {
 		}
 	}
 }
+
+func TestPaySaysWhenThePayeeIsOnTheSanctionsList(t *testing.T) {
+	h := newHarness(t, true)
+	proposerIn(t, h, "-510017")
+	to := keypair.MustRandom().Address()
+
+	h.sender.payErr = &api.PayeeScreenedError{Address: to, Label: "Example entry"}
+	body := said(t, h, message("-510017", "pay", "250 to "+to))
+	if !strings.Contains(body, "sanctions list") || !strings.Contains(body, "Example entry") ||
+		strings.Contains(body, "/approve#") {
+		t.Errorf("reply to a listed payee:\n%s", body)
+	}
+
+	h.sender.payErr = api.ErrScreeningUnavailable
+	body = said(t, h, message("-510017", "pay", "250 to "+to))
+	if !strings.Contains(body, "can't be used right now") {
+		t.Errorf("reply when screening cannot run:\n%s", body)
+	}
+}

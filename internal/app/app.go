@@ -234,6 +234,15 @@ func Run(log *slog.Logger) error {
 		return err
 	}
 
+	var screening *api.ScreeningList
+	if cfg.SanctionsList != "" {
+		screening, err = api.NewScreeningList(cfg.SanctionsList, cfg.SanctionsMaxAge)
+		if err != nil {
+			return err
+		}
+		log.Info("payee screening is on", "max_age", cfg.SanctionsMaxAge)
+	}
+
 	svc, err := api.NewService(pool,
 		reader,
 		intent.NewResolver(pool),
@@ -253,6 +262,7 @@ func Run(log *slog.Logger) error {
 			Connectors:    connectors,
 			ContractCalls: cfg.ContractCalls,
 			Treasuries:    treasuries,
+			Screening:     screening,
 		})
 	if err != nil {
 		return err

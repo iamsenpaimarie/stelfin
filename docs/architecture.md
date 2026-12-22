@@ -602,6 +602,65 @@ oversights:
 - A KMS signer. The `signer` seam exists and takes a signing function, so this
   is configuration rather than redesign.
 
+## Payee screening and KYC
+
+### Screening
+
+**Which list.** The operator supplies it: `STELFIN_SANCTIONS_LIST` names a file
+of Stellar addresses, one a line, with anything after `#` as a note. No list is
+bundled and none is fetched, because which lists bind an institution depends on
+where it is, and a list shipped with the code would be stale the day after. A
+typical source is the digital-currency addresses in the OFAC SDN list and the
+institution's own block list. Screening is by address only: stelfin does not
+know a payee's legal name, so it cannot screen names.
+
+**Refresh.** Whatever updates the file does so on the institution's schedule;
+daily is sensible. The server rereads it when it changes, with no restart. If
+the file is older than `STELFIN_SANCTIONS_MAX_AGE` (default a week, `0` for no
+limit), cannot be read, or has a line that is not an address, every payment
+stops until it is fixed. A list that silently went stale would look exactly like
+one that was working.
+
+**Where it is checked.** Before a proposal or a send is built, so a listed payee
+never reaches a signer; and again when a signature is submitted and when the
+payment is executed, because the list may have changed. For a contract treasury,
+on proposing, voting for, spending and executing, and on adding a recipient. A
+muxed address is checked as the account under it.
+
+**What a signer sees.** Normally nothing, since the proposal is never made. If
+the payee is listed afterwards, their signature is refused with "this payee is on
+the sanctions list and cannot be paid", and `/execute` says the same in chat
+with the list's note.
+
+**Not covered.** Third-party contract calls made with `/invoke`, whose
+arguments stelfin does not interpret; the destinations of a trustline or swap,
+which are the treasury itself; and payments signed outside stelfin, which the
+network accepts whatever this server thinks.
+
+### KYC
+
+When a payout goes through an anchor, the anchor is the regulated party and
+collects KYC itself over SEP-12, in its own interface or from the payee.
+stelfin stores the anchor's customer id and transaction id and nothing else: no
+names, documents or bank details. Holding them would make every deployment a
+store of identity documents for no gain.
+
+### Travel Rule
+
+It applies to transfers between virtual asset service providers above a
+threshold that varies by jurisdiction. A payment between two wallets that their
+owners control is not such a transfer. A payout through an anchor is, and the
+anchor, as the provider that receives the originator's details, meets it through
+the fields it requires over SEP-31 or SEP-24. stelfin neither collects nor
+relays those details.
+
+### Out of scope
+
+Name and fuzzy screening, transaction monitoring, risk scoring of addresses,
+following funds past the first payee, filing reports, and deciding whether an
+institution is obliged to do any of this. Screening here is a guard against a
+known address, not a compliance programme.
+
 ## Not yet designed
 
 - Confirming an arbitrary Soroban contract call honestly in a browser that
@@ -610,5 +669,5 @@ oversights:
   with `/invoke` is still shown value by value and not interpreted.
 - Concurrent proposals against one treasury (CAP-21 preconditions).
 - A remote signer for the operator key.
-- Compliance: Travel Rule, sanctions screening, SEP-12 KYC.
+- Compliance beyond payee screening: see [Payee screening and KYC](#payee-screening-and-kyc).
 - Self-hosted Horizon and Soroban RPC rather than the public instances.
