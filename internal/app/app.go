@@ -26,6 +26,7 @@ import (
 	"github.com/stellar/go-stellar-sdk/keypair"
 	"github.com/stellar/go-stellar-sdk/txnbuild"
 
+	"github.com/stelfin/stelfin/anchor"
 	"github.com/stelfin/stelfin/api"
 	"github.com/stelfin/stelfin/api/intent"
 	"github.com/stelfin/stelfin/chat"
@@ -234,6 +235,25 @@ func Run(log *slog.Logger) error {
 		return err
 	}
 
+	var payer *anchor.Client
+	if cfg.AnchorDomain != "" {
+		operator := keypair.MustParseFull(cfg.TreasurySeed)
+		payer, err = anchor.New(anchor.Config{
+			Domain:            cfg.AnchorDomain,
+			Currency:          cfg.AnchorCurrency,
+			DeliveryMethod:    cfg.AnchorDeliveryMethod,
+			Country:           cfg.AnchorCountry,
+			NetworkPassphrase: cfg.NetworkPassphrase,
+			Account:           operator.Address(),
+			Sign: func(tx *txnbuild.Transaction) (*txnbuild.Transaction, error) {
+				return tx.Sign(cfg.NetworkPassphrase, operator)
+			},
+		})
+		if err != nil {
+			return err
+		}
+	}
+
 	svc, err := api.NewService(pool,
 		reader,
 		intent.NewResolver(pool),
@@ -253,6 +273,7 @@ func Run(log *slog.Logger) error {
 			Connectors:    connectors,
 			ContractCalls: cfg.ContractCalls,
 			Treasuries:    treasuries,
+			Anchor:        payer,
 		})
 	if err != nil {
 		return err
@@ -283,6 +304,7 @@ func Run(log *slog.Logger) error {
 		Store:   db,
 		Sender:  svc,
 		Admins:  transports,
+		Payouts: svc,
 		Network: networkName(cfg),
 		// What this deployment was not given, so that the commands needing it
 		// are not offered. A command that can only answer "not here" is a dead
@@ -293,6 +315,7 @@ func Run(log *slog.Logger) error {
 			ContractCalls: !cfg.ContractCalls || !cfg.HasSoroban(),
 
 			ContractTreasuries: treasuries == nil,
+			Payouts:            payer == nil,
 		},
 		Logger: log,
 	})
@@ -418,6 +441,13 @@ func Run(log *slog.Logger) error {
 		defer ingesting.Done()
 		prepareTransports(ctx, transports, router.Commands(), prepareBackoffMin, log)
 	}()
+	if payer != nil {
+		ingesting.Add(1)
+		go func() {
+			defer ingesting.Done()
+			reportPayouts(ctx, svc.PollPayouts, transports.Send, payoutPollInterval, log)
+		}()
+	}
 	go func() {
 		ingesting.Wait()
 		close(ingestDone)

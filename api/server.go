@@ -835,6 +835,9 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 		http.Error(w, "not found", http.StatusNotFound)
 	case errors.Is(err, store.ErrProposalClosed), errors.Is(err, store.ErrProposalAlreadyOpen):
 		http.Error(w, "this proposal is no longer open", http.StatusConflict)
+	case errors.Is(err, ErrQuoteExpired):
+		http.Error(w, "the anchor's quote for this payout has expired; start it again",
+			http.StatusConflict)
 	case errors.Is(err, ErrBadPolicy):
 		http.Error(w, "that policy cannot be put in force", http.StatusBadRequest)
 	case errors.Is(err, store.ErrPolicyChanged):

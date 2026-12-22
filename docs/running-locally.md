@@ -156,6 +156,38 @@ Discord delivers a bot nothing but slash commands, so a sentence is sent with
 points anywhere other than where this server is reachable, the links in the
 bot's replies open somebody else's page.
 
+## Pay a bank account
+
+Set `STELFIN_ANCHOR_DOMAIN` to an anchor that offers SEP-24 withdrawals of the
+deployment's asset. For testnet that is `testanchor.stellar.org`, with
+`STELFIN_ASSET_CODE=USDC` and
+`STELFIN_ASSET_ISSUER=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`.
+`STELFIN_ANCHOR_CURRENCY` is what the bank account is paid in (`iso4217:USD`),
+and is required. `STELFIN_ANCHOR_DELIVERY_METHOD` (`WIRE`) and
+`STELFIN_ANCHOR_COUNTRY` (`US`) go with the quote when the anchor wants them.
+
+A firm SEP-38 quote is taken when the payout starts. On the test anchor, the
+transaction record states a different payout and fee from that quote; stelfin
+shows both, so do not treat the test anchor's figures as meaningful.
+
+1. A proposer runs `/payout 5`. stelfin takes a quote, opens a withdrawal and gives them the
+   anchor's own form for the bank details, which stelfin never sees.
+2. They run `/payout #1`. The signing page shows what the payee receives, the
+   fee and the quoted rate, and the treasury's signers approve it like any
+   payment. The anchor is a payee and never a signer.
+3. stelfin reports the anchor's status in the chat as it changes.
+
+The envelope expires no later than the anchor's quote, and an expired quote is
+never replaced: start the payout again.
+
+**Tested:** only `testanchor.stellar.org`, USDC on testnet, to a US wire
+(`iso4217:USD`). No other anchor, asset or corridor has been tried, and SEP-31
+is not implemented: the test anchor does not offer it.
+
+The server signs in to the anchor (SEP-10) as the operator account, so anchors
+see one customer account for every workspace. An anchor that requires the
+payment to come from the account that signed in will not work.
+
 ## The flow, in chat
 
 | Who | Types | What happens |

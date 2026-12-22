@@ -21,7 +21,17 @@ func (s *Server) handleProposal(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, proposalBody(view, s.cfg.NetworkPassphrase))
+	body := proposalBody(view, s.cfg.NetworkPassphrase)
+	payout, err := s.svc.PayoutForProposal(r.Context(), scope, id)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if payout == nil {
+		s.writeJSON(w, http.StatusOK, body)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, withPayout(body, *payout))
 }
 
 type approveRequest struct {
@@ -124,6 +134,20 @@ func proposalBody(view *ProposalView, networkPassphrase string) map[string]any {
 		"missing":            view.Missing,
 		"ready":              view.Ready(),
 	}
+}
+
+// withPayout adds what the anchor said about a payout. Unlike everything else
+// on the page it cannot be read from the envelope, and the page says so.
+func withPayout(body map[string]any, p store.Payout) map[string]any {
+	terms := map[string]any{
+		"number": p.ID, "anchor": p.Anchor, "reference": p.AnchorTxn, "status": p.Status,
+		"receives": p.Receives, "fee": p.Fee, "rate": p.Price, "stated": p.Stated,
+	}
+	if !p.QuoteExpires.IsZero() {
+		terms["quote_expires_at"] = p.QuoteExpires.Format(time.RFC3339)
+	}
+	body["payout"] = terms
+	return body
 }
 
 // IssueApproveLink mints the URL one approver signs a proposal through.

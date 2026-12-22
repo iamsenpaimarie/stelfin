@@ -57,6 +57,13 @@ type Config struct {
 	// TreasurySeed is the treasury's secret seed. See the warning on Load.
 	TreasurySeed string
 
+	// AnchorDomain is the home domain of the anchor that pays bank accounts.
+	// Empty means payouts are not offered.
+	AnchorDomain string
+	// AnchorCurrency is what bank accounts are paid in, as SEP-38 names it.
+	// Required with AnchorDomain; the other two are passed to the quote.
+	AnchorCurrency, AnchorDeliveryMethod, AnchorCountry string
+
 	// WebAuthSeed signs SEP-10 challenges.
 	//
 	// Optional: without it a deployment simply cannot link addresses, and says
@@ -329,6 +336,14 @@ func Load() (*Config, error) {
 		c.NetworkPassphrase = network.PublicNetworkPassphrase
 	default:
 		return nil, errors.New("config: STELFIN_NETWORK must be testnet or public")
+	}
+
+	c.AnchorDomain = strings.TrimSpace(os.Getenv("STELFIN_ANCHOR_DOMAIN"))
+	c.AnchorCurrency = strings.TrimSpace(os.Getenv("STELFIN_ANCHOR_CURRENCY"))
+	c.AnchorDeliveryMethod = strings.TrimSpace(os.Getenv("STELFIN_ANCHOR_DELIVERY_METHOD"))
+	c.AnchorCountry = strings.TrimSpace(os.Getenv("STELFIN_ANCHOR_COUNTRY"))
+	if c.AnchorDomain != "" && c.AnchorCurrency == "" {
+		return nil, errors.New("config: STELFIN_ANCHOR_DOMAIN needs STELFIN_ANCHOR_CURRENCY, like iso4217:USD")
 	}
 
 	grace, err := time.ParseDuration(opt("STELFIN_SHUTDOWN_GRACE", "20s"))
