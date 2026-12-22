@@ -23,7 +23,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stellar/go-stellar-sdk/clients/horizonclient"
 	"github.com/stellar/go-stellar-sdk/clients/rpcclient"
-	"github.com/stellar/go-stellar-sdk/keypair"
 	"github.com/stellar/go-stellar-sdk/txnbuild"
 
 	"github.com/stelfin/stelfin/api"
@@ -55,7 +54,7 @@ func Run(log *slog.Logger) error {
 	if cfg.ReadOnly {
 		log.Warn("STELFIN_READONLY is set: nothing will be built or submitted until it is cleared")
 	}
-	if cfg.IsMainnet() {
+	if cfg.IsMainnet() && cfg.KMSKey == "" {
 		// The treasury seed is read from the environment, which is fine for
 		// testnet and not fine for real money. Say so loudly rather than
 		// letting it pass unremarked.
@@ -136,9 +135,13 @@ func Run(log *slog.Logger) error {
 		return err
 	}
 
-	treasury, err := keypair.ParseFull(cfg.TreasurySeed)
+	operator, err := operatorSigner(ctx, cfg, log)
 	if err != nil {
-		return fmt.Errorf("parse treasury seed: %w", err)
+		return err
+	}
+	operatorAddress, err := operator.Address(ctx)
+	if err != nil {
+		return err
 	}
 
 	settle, err := settlement.New(settlement.Config{
@@ -229,7 +232,7 @@ func Run(log *slog.Logger) error {
 	if !cfg.ContractCalls {
 		log.Info("contract calls are off; the contract commands are not offered")
 	}
-	treasuries, err := contractTreasuriesFor(cfg, treasury, log)
+	treasuries, err := contractTreasuriesFor(cfg, operator, operatorAddress, log)
 	if err != nil {
 		return err
 	}
@@ -244,7 +247,7 @@ func Run(log *slog.Logger) error {
 			AssetID:    int16(assetID),
 			Challenges: challenges,
 
-			SponsorAddress: treasury.Address(),
+			SponsorAddress: operatorAddress,
 
 			ReadOnly:      cfg.ReadOnly,
 			ReadOnlyFile:  cfg.ReadOnlyFile,
@@ -301,16 +304,12 @@ func Run(log *slog.Logger) error {
 	}
 
 	server, err := api.NewServer(svc, tokens, enrollTokens, linkTokens, api.ServerConfig{
-		BaseURL:         cfg.BaseURL,
-		Handler:         router,
-		Transports:      transports,
-		TreasuryAddress: treasury.Address(),
-		SignFeeBump: func(tx *txnbuild.FeeBumpTransaction) (*txnbuild.FeeBumpTransaction, error) {
-			return tx.Sign(cfg.NetworkPassphrase, treasury)
-		},
-		SignProvision: func(tx *txnbuild.Transaction) (*txnbuild.Transaction, error) {
-			return tx.Sign(cfg.NetworkPassphrase, treasury)
-		},
+		BaseURL:           cfg.BaseURL,
+		Handler:           router,
+		Transports:        transports,
+		TreasuryAddress:   operatorAddress,
+		SignFeeBump:       signFeeBump(operator, cfg.NetworkPassphrase),
+		SignProvision:     signTransaction(operator, cfg.NetworkPassphrase),
 		Approvals:         approveTokens,
 		NetworkPassphrase: cfg.NetworkPassphrase,
 		Assets:            web.Handler(),

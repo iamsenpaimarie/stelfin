@@ -154,7 +154,9 @@ descriptions; the essentials:
 | `STELFIN_BASE_URL`               | Yes      | Where the confirmation page is served from. Must be https (or `http://localhost`).      |
 | `STELFIN_DATABASE_URL`           | Yes      | Postgres connection string.                                                             |
 | `STELFIN_NETWORK`                | No       | `testnet` (default) or `public`.                                                        |
-| `STELFIN_TREASURY_SEED`          | Yes      | Pays fees, sponsors reserves. Testnet-only as an env var — move to KMS/HSM for mainnet. |
+| `STELFIN_TREASURY_SEED`          | One of   | Operator key: pays fees, sponsors reserves. In the environment, so testnet-minded.       |
+| `STELFIN_KMS_KEY`                | these    | Cloud KMS key version that signs as the operator instead. See docs/architecture.md.      |
+| `STELFIN_OPERATOR_ADDRESS`       | No       | Account the KMS key signs for, if not its own (after a rotation).                        |
 | `STELFIN_ASSET_CODE` / `_ISSUER` | Yes      | The asset users transact in (network-specific issuer).                                  |
 | `STELFIN_WEBAUTH_SEED`           | With a chat platform | Signs SEP-10 challenges. Must differ from the treasury seed. Required once Telegram or Discord is configured: without it nobody can link a wallet or a treasury. |
 | `STELFIN_TELEGRAM_BOT_TOKEN`     | No       | Telegram bot token. Required together with the webhook secret.                          |

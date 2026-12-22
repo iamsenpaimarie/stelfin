@@ -594,3 +594,31 @@ func TestACompatibleDecoderIsRefusedHalfConfigured(t *testing.T) {
 		t.Fatalf("a model server on this machine was refused: %v", err)
 	}
 }
+
+// The operator has one key, held in the environment or in a key service.
+func TestOperatorKeyIsASeedOrAKMSKey(t *testing.T) {
+	const version = "projects/p/locations/global/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1"
+	cases := map[string]struct {
+		seed, kms bool
+		wantErr   bool
+	}{
+		"seed": {seed: true}, "kms": {kms: true},
+		"both": {seed: true, kms: true, wantErr: true}, "neither": {wantErr: true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			env := validEnv(t)
+			if !c.seed {
+				env["STELFIN_TREASURY_SEED"] = ""
+			}
+			env["STELFIN_KMS_KEY"] = ""
+			if c.kms {
+				env["STELFIN_KMS_KEY"] = version
+			}
+			withEnv(t, env)
+			if _, err := Load(); (err != nil) != c.wantErr {
+				t.Fatalf("Load() error = %v, want error %v", err, c.wantErr)
+			}
+		})
+	}
+}

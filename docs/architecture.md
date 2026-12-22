@@ -599,8 +599,43 @@ oversights:
 - An AI-model connector.
 - A trading and DEX connector.
 - Per-org Google OAuth, rather than one service account.
-- A KMS signer. The `signer` seam exists and takes a signing function, so this
-  is configuration rather than redesign.
+
+## The operator key in a key service
+
+Set `STELFIN_KMS_KEY` instead of `STELFIN_TREASURY_SEED` and the operator's key
+never leaves Google Cloud KMS. Setting both, or neither, stops the server at
+start.
+
+**Which service.** Cloud KMS, algorithm `EC_SIGN_ED25519`, which is pure
+Ed25519 as Stellar needs. Google offers it at the software protection level, not
+in an HSM: the key cannot be exported, but it is not held in dedicated
+hardware. No SDK is added; the server calls `asymmetricSign` over REST and
+checks each signature against the public key before using it.
+
+**Identity.** On Google Cloud the metadata server supplies it and no secret is
+stored. Elsewhere set `GOOGLE_APPLICATION_CREDENTIALS` to a service account key
+file. The account needs `roles/cloudkms.signer` and
+`roles/cloudkms.publicKeyViewer` on this one key.
+
+**Cost.** About $0.06 a month for each active software key version and $0.03 per
+10,000 operations, at the prices in force in 2026. Check
+https://cloud.google.com/kms/pricing.
+
+**Rotation.** KMS does not rotate signing keys by itself, and a new key is a new
+public key. To keep the operator's account, and the reserves it sponsors, add an
+offline recovery signer to the account when you create it. To rotate: create a
+new key version, use the recovery key to add the new version's public key as a
+signer and remove the old one (setting the master weight to 0 if the old key was
+the account's own), then point `STELFIN_KMS_KEY` at the new version and set
+`STELFIN_OPERATOR_ADDRESS` to the account. Restart, then disable the old
+version.
+
+**While the service is unreachable.** A running server keeps answering reads;
+anything that needs the operator's signature fails and nothing is submitted. A
+server cannot start, because it asks for the public key first.
+
+A relay key set with `STELFIN_RELAY_SEED` is still a seed in the environment;
+leave it unset to have the operator relay through KMS.
 
 ## Not yet designed
 
@@ -609,6 +644,5 @@ oversights:
   `dao_treasury`, whose interface the page pins; a third-party contract called
   with `/invoke` is still shown value by value and not interpreted.
 - Concurrent proposals against one treasury (CAP-21 preconditions).
-- A remote signer for the operator key.
 - Compliance: Travel Rule, sanctions screening, SEP-12 KYC.
 - Self-hosted Horizon and Soroban RPC rather than the public instances.
