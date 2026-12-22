@@ -160,6 +160,9 @@ descriptions; the essentials:
 | `STELFIN_TELEGRAM_BOT_TOKEN`     | No       | Telegram bot token. Required together with the webhook secret.                          |
 | `STELFIN_TELEGRAM_WEBHOOK_SECRET`| No       | Echoed back on every delivery — Telegram does not sign, so this authenticates it. ≥32. stelfin registers the webhook itself at start. |
 | `STELFIN_TELEGRAM_API_URL`       | No       | Bot API root, for a self-hosted Bot API server. https, or this machine.                 |
+| `STELFIN_SLACK_SIGNING_SECRET`   | No       | Slack app signing secret. Verifies each delivery. Required with the bot token.          |
+| `STELFIN_SLACK_BOT_TOKEN`        | No       | Slack bot token (`xoxb-…`). Setup: docs/running-locally.md.                             |
+| `STELFIN_SLACK_API_URL`          | No       | Overrides Slack's Web API root, for a proxy or a test.                                  |
 | `STELFIN_DISCORD_PUBLIC_KEY`     | No       | Application public key. Verifies the Ed25519 signature on each delivery.                |
 | `STELFIN_DISCORD_BOT_TOKEN`      | No       | Discord bot token. Required with the public key and application id.                     |
 | `STELFIN_DISCORD_APPLICATION_ID` | No       | Application snowflake, for followups and command registration.                          |

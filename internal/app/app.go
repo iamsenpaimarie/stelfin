@@ -35,6 +35,7 @@ import (
 	"github.com/stelfin/stelfin/internal/config"
 	"github.com/stelfin/stelfin/internal/discord"
 	"github.com/stelfin/stelfin/internal/money"
+	"github.com/stelfin/stelfin/internal/slack"
 	"github.com/stelfin/stelfin/internal/telegram"
 	"github.com/stelfin/stelfin/ledger"
 	"github.com/stelfin/stelfin/ledger/store"
@@ -188,6 +189,18 @@ func Run(log *slog.Logger) error {
 			return err
 		}
 		enabled = append(enabled, dc)
+	}
+	if cfg.HasSlack() {
+		sl, err := slack.New(slack.Config{
+			SigningSecret: cfg.SlackSigningSecret,
+			BotToken:      cfg.SlackBotToken,
+			APIURL:        cfg.SlackAPIURL,
+			Log:           log,
+		})
+		if err != nil {
+			return err
+		}
+		enabled = append(enabled, sl)
 	}
 	transports, err := chat.NewRegistry(cfg.BaseURL, enabled...)
 	if err != nil {

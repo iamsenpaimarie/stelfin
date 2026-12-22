@@ -106,6 +106,12 @@ type Config struct {
 	// base URL, for the same reason.
 	TelegramAPIURL string
 
+	// SlackSigningSecret and SlackBotToken configure the Slack transport.
+	// Optional, and required together.
+	SlackSigningSecret string
+	SlackBotToken      string
+	// SlackAPIURL overrides Slack's Web API root, for a proxy or a test.
+	SlackAPIURL string
 	// DiscordPublicKey, DiscordBotToken and DiscordApplicationID configure the
 	// Discord transport. Optional, and required together.
 	//
@@ -260,6 +266,9 @@ func Load() (*Config, error) {
 		TelegramWebhookSecret: strings.TrimSpace(os.Getenv("STELFIN_TELEGRAM_WEBHOOK_SECRET")),
 		TelegramAPIURL:        strings.TrimSpace(os.Getenv("STELFIN_TELEGRAM_API_URL")),
 
+		SlackSigningSecret:   strings.TrimSpace(os.Getenv("STELFIN_SLACK_SIGNING_SECRET")),
+		SlackBotToken:        strings.TrimSpace(os.Getenv("STELFIN_SLACK_BOT_TOKEN")),
+		SlackAPIURL:          strings.TrimSpace(os.Getenv("STELFIN_SLACK_API_URL")),
 		DiscordPublicKey:     strings.TrimSpace(os.Getenv("STELFIN_DISCORD_PUBLIC_KEY")),
 		DiscordBotToken:      strings.TrimSpace(os.Getenv("STELFIN_DISCORD_BOT_TOKEN")),
 		DiscordApplicationID: strings.TrimSpace(os.Getenv("STELFIN_DISCORD_APPLICATION_ID")),
@@ -366,7 +375,7 @@ func (c *Config) validate() error {
 				"Telegram does not sign deliveries, so this secret is the only thing "+
 				"authenticating them", n, telegramMinSecretLength)
 	}
-	if (c.HasTelegram() || c.HasDiscord()) && !c.HasWebAuth() {
+	if (c.HasTelegram() || c.HasDiscord() || c.HasSlack()) && !c.HasWebAuth() {
 		// Optional on a deployment nobody can reach, where the signing pages
 		// are all there is. Not optional once somebody can: linking a wallet
 		// and proving a treasury both need it, every payment needs a treasury,
@@ -417,6 +426,14 @@ func (c *Config) validate() error {
 				"config: STELFIN_NETWORK is public and STELFIN_HORIZON_URL is still the " +
 					"testnet default; set it to a public-network Horizon")
 		}
+	}
+	if (c.SlackSigningSecret == "") != (c.SlackBotToken == "") {
+		return errors.New(
+			"config: STELFIN_SLACK_SIGNING_SECRET and STELFIN_SLACK_BOT_TOKEN must be set together")
+	}
+	if c.SlackAPIURL != "" && !secureOrLocal(c.SlackAPIURL) {
+		return errors.New(
+			"config: STELFIN_SLACK_API_URL must be https — the bot token is sent to it")
 	}
 	discord := []string{c.DiscordPublicKey, c.DiscordBotToken, c.DiscordApplicationID}
 	set := 0
@@ -565,6 +582,9 @@ const telegramMinSecretLength = 32
 // HasTelegram reports whether the Telegram transport is configured.
 func (c *Config) HasTelegram() bool { return c.TelegramBotToken != "" }
 
+// HasSlack reports whether the Slack transport is configured.
+func (c *Config) HasSlack() bool { return c.SlackBotToken != "" }
+
 // HasDiscord reports whether the Discord transport is configured.
 func (c *Config) HasDiscord() bool { return c.DiscordPublicKey != "" }
 
@@ -596,6 +616,7 @@ func (c *Config) Redacted() map[string]any {
 		"asset":          c.AssetCode + ":" + c.AssetIssuer,
 		"telegram":       c.HasTelegram(),
 		"discord":        c.HasDiscord(),
+		"slack":          c.HasSlack(),
 		"web_auth":       c.HasWebAuth(),
 		"decoder_effort": c.DecoderEffort,
 		"decoder":        c.DecoderKind(),

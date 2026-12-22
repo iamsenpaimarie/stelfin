@@ -156,6 +156,23 @@ Discord delivers a bot nothing but slash commands, so a sentence is sent with
 points anywhere other than where this server is reachable, the links in the
 bot's replies open somebody else's page.
 
+## Connect a Slack app
+
+1. In [docs/slack-manifest.yaml](slack-manifest.yaml), replace
+   `YOUR_STELFIN_HOST` with the https host of your tunnel.
+2. At api.slack.com/apps choose **Create New App**, **From a manifest**, paste
+   the file, and install the app to your workspace.
+3. In `.env`: `STELFIN_SLACK_SIGNING_SECRET` (Basic Information) and
+   `STELFIN_SLACK_BOT_TOKEN` (OAuth & Permissions, starts `xoxb-`).
+4. `make dev`. If Slack could not verify the events URL while creating the app,
+   press **Retry** under Event Subscriptions once the server is up.
+5. In a channel, a workspace admin runs `/setup Acme`.
+
+`/pay`, `/send` and the rest work as slash commands anywhere. To write a
+sentence instead, invite stelfin to the channel and start the message with
+`@stelfin`. An app may declare only 50 slash commands, so the ones the manifest
+leaves out are run as `/stelfin <command>`.
+
 ## The flow, in chat
 
 | Who | Types | What happens |
