@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, type MouseEvent } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence, useScroll, useTransform } from "framer-motion";
 import { BrandMark } from "@/components/ui/brand-mark";
@@ -23,12 +23,32 @@ export function Navbar() {
   );
 
   const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  function onMobileLinkClick(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.defaultPrevented || event.button !== 0 || event.altKey ||
+        event.ctrlKey || event.metaKey || event.shiftKey) return;
+    // Give focus a safe fallback. The document anchor handler moves it to
+    // the destination when this link points to a section on the page.
+    toggleRef.current?.focus({ preventScroll: true });
+    setOpen(false);
+  }
 
   useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    menuRef.current?.querySelector<HTMLAnchorElement>("a[href]")?.focus({ preventScroll: true });
+    function onEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      setOpen(false);
+      toggleRef.current?.focus({ preventScroll: true });
+    }
+    document.addEventListener("keydown", onEscape);
     return () => {
+      document.removeEventListener("keydown", onEscape);
       document.body.style.overflow = prev;
     };
   }, [open]);
@@ -80,6 +100,7 @@ export function Navbar() {
 
         <button
           type="button"
+          ref={toggleRef}
           aria-label={open ? "Close menu" : "Open menu"}
           aria-expanded={open}
           aria-controls="mobile-nav"
@@ -99,6 +120,7 @@ export function Navbar() {
         {open && (
           <motion.div
             id="mobile-nav"
+            ref={menuRef}
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
@@ -109,7 +131,7 @@ export function Navbar() {
               <ul className="flex flex-col gap-1 px-6 py-4 text-base font-semibold text-fg-muted">
                 {NAV_LINKS.map((link) => (
                   <li key={link.href}>
-                    <a href={link.href} onClick={() => setOpen(false)} className="block rounded-control py-3 transition-colors hover:text-fg">
+                    <a href={link.href} onClick={onMobileLinkClick} className="block rounded-control py-3 transition-colors hover:text-fg">
                       {link.label}
                     </a>
                   </li>

@@ -516,6 +516,9 @@ func (s *Service) propose(ctx context.Context, r *request) error {
 				"Finish that one, then /propose %d again — the draft is still open.",
 			treasuryName(treasury), id))
 	case err != nil && view == nil:
+		if reply, ok := screeningRefusal(err); ok {
+			return r.reply(ctx, fmt.Sprintf("I haven't put draft #%d to the signers. %s", id, reply))
+		}
 		return err
 	}
 	if err != nil {

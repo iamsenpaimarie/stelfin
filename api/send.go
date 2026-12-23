@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stellar/go-stellar-sdk/txnbuild"
 
+	"github.com/stelfin/stelfin/anchor"
 	"github.com/stelfin/stelfin/api/intent"
 	"github.com/stelfin/stelfin/chat"
 	"github.com/stelfin/stelfin/connector"
@@ -106,6 +107,8 @@ type Config struct {
 	// Screening is the sanctions list every payee is checked against. Nil
 	// means screening is off.
 	Screening *ScreeningList
+	// Anchor pays out to bank accounts. Nil means payouts are not offered.
+	Anchor *anchor.Client
 }
 
 // Service prepares payments for approval.

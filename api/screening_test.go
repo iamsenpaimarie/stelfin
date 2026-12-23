@@ -11,6 +11,7 @@ import (
 	"github.com/stellar/go-stellar-sdk/keypair"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
+	"github.com/stelfin/stelfin/connector"
 	"github.com/stelfin/stelfin/internal/money"
 )
 
@@ -132,5 +133,35 @@ func TestAListedPayeeNeverGetsSigned(t *testing.T) {
 	}
 	if _, err := f.svc.ExecuteProposal(ctx, f.scope, view.Proposal.ID, f.identity); err == nil {
 		t.Error("executed a payment to a listed payee")
+	}
+}
+
+// TestAListedPayeeStopsAPayroll: a batch is stored without passing the path a
+// single payment takes, so it is screened on its own. A muxed address of a
+// listed account is that account.
+func TestAListedPayeeStopsAPayroll(t *testing.T) {
+	ctx := context.Background()
+	f := newProposalFixture(t, "screened payroll")
+	listed := keypair.MustRandom().Address()
+	list, err := NewScreeningList(listFile(t, listed+"\n"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.cfg.Screening = list
+
+	for _, to := range []string{listed, muxedAddress(t, listed, 7)} {
+		_, err := f.svc.ProposeBatch(ctx, f.scope, ProposeBatchParams{
+			Treasury: f.treasuryRow.ID, CreatedBy: f.member,
+			Draft: connector.Draft{Rows: []connector.DraftRow{
+				draftRow(2, "1", keypair.MustRandom().Address(), ""), draftRow(3, "1", to, ""),
+			}},
+		})
+		var hit *PayeeScreenedError
+		if !errors.As(err, &hit) {
+			t.Errorf("a payroll with %s in it: %v, want it screened", to, err)
+		}
+	}
+	if n := f.openProposals(t); n != 0 {
+		t.Errorf("%d proposals were opened", n)
 	}
 }

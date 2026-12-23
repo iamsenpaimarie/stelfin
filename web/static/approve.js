@@ -196,6 +196,22 @@
     return at === -1 ? asset : asset.slice(0, at);
   }
 
+  // The anchor's terms for a bank payout. A response without them, such as the
+  // one that follows signing, leaves what is already shown.
+  function renderPayout(p) {
+    if (!p) return;
+    $("payoutAnchor").textContent = p.anchor;
+    $("payoutReceives").textContent = p.receives || "not stated";
+    $("payoutFee").textContent = p.fee || "not stated";
+    $("payoutRate").textContent = p.rate || "not stated";
+    $("payoutExpires").textContent =
+      p.quote_expires_at ? new Date(p.quote_expires_at).toLocaleString() : "not stated";
+    $("payoutReference").textContent = p.reference;
+    $("payoutStated").textContent = p.stated || "";
+    $("payoutStatedRow").hidden = !p.stated;
+    $("payout").hidden = false;
+  }
+
   function renderPeople(id, addresses, emptyText) {
     const list = $(id);
     list.innerHTML = "";
@@ -273,6 +289,11 @@
     return text.replace(/\.?0+$/, "");
   }
 
+  // The proposal as last rendered, after its checks passed. The phone hand-off
+  // reads its envelope and signer list from here, never from an unchecked
+  // response.
+  let shown = null;
+
   function render(data) {
     passphrase = data.network_passphrase;
     let d;
@@ -299,6 +320,7 @@
     $("memo").textContent = d.memo_type === "none" ? "none" : d.memo_type + ": " + d.memo;
     $("sequence").textContent = d.sequence;
 
+    renderPayout(data.payout);
     renderBatch(d, data);
     renderOperations(d);
     renderPeople("signed", data.signed, "Nobody yet.");
@@ -307,6 +329,7 @@
     $("envelope").value = data.xdr;
     $("ready").hidden = !data.ready;
     $("proposal").hidden = false;
+    shown = data;
     return d;
   }
 
@@ -324,6 +347,88 @@
       notice(title, detail, err.status === 400 && !$("proposal").hidden);
       return null;
     }
+  }
+
+  // SEP-7: hand the envelope to a wallet app on a phone.
+  //
+  // Offered only once the page has rendered the proposal, which it does only
+  // after its own checks on the envelope pass; the link is built here from that
+  // checked envelope. The server is asked for one thing, a callback URL, which
+  // carries a one-time capability rather than this page's token. The wallet
+  // POSTs its signature there, and this page finds out by reading the proposal
+  // again, the same way a reload would.
+  const PHONE_POLL_MS = 4000;
+  let phoneTimer = null;
+
+  function stopPhone(message) {
+    if (phoneTimer) clearInterval(phoneTimer);
+    phoneTimer = null;
+    $("phoneReady").hidden = true;
+    if (message) {
+      $("phoneStatus").textContent = message;
+      $("phoneStatus").hidden = false;
+    }
+  }
+
+  function offerPhone() {
+    $("phoneOffer").hidden = false;
+    $("phoneStart").addEventListener("click", async () => {
+      if (!shown) return;
+      stopPhone("");
+      $("phoneStatus").hidden = true;
+      busy($("phoneStart"), true);
+      let link;
+      try {
+        link = await api("POST", "/v1/proposal/wallet-link");
+      } catch (err) {
+        const [title, detail] = explain(err);
+        notice(title, detail, true);
+        busy($("phoneStart"), false);
+        return;
+      }
+      busy($("phoneStart"), false);
+
+      const label = shown.treasury_label || short(shown.treasury);
+      const uri = StelfinSep7.uri({
+        xdr: shown.xdr,
+        callback: link.callback_url,
+        passphrase,
+        msg: "stelfin: approve proposal #" + shown.id + " for " + label,
+      });
+
+      $("phoneOpen").onclick = () => {
+        window.location.href = uri;
+      };
+      const m = StelfinSep7.matrix(uri);
+      $("phoneQR").hidden = !m;
+      $("phoneTooBig").hidden = Boolean(m);
+      if (m) StelfinSep7.draw($("phoneQR"), m, 4);
+      $("phoneReady").hidden = false;
+      $("phoneStatus").textContent = "Waiting for the wallet to send your signature back…";
+      $("phoneStatus").hidden = false;
+
+      const before = (shown.signed || []).length;
+      const expires = new Date(link.expires_at).getTime();
+      phoneTimer = setInterval(async () => {
+        if (Date.now() >= expires) {
+          stopPhone("That phone link has expired. Press the button again for a new one.");
+          return;
+        }
+        let data;
+        try {
+          data = await api("GET", "/v1/proposal");
+        } catch (_) {
+          return; // a dropped poll is retried on the next tick
+        }
+        if ((data.signed || []).length > before) {
+          stopPhone("");
+          if (render(data)) {
+            $("phoneStatus").textContent = "Your wallet's signature was received and counted.";
+            $("phoneStatus").hidden = false;
+          }
+        }
+      }, PHONE_POLL_MS);
+    });
   }
 
   (async () => {
@@ -361,6 +466,8 @@
     }).then((there) => {
       if (there) $("pasteHeading").textContent = "Or sign in another wallet";
     });
+
+    offerPhone();
 
     $("execute").addEventListener("click", async () => {
       busy($("execute"), true);

@@ -2,7 +2,7 @@
   "comment": [
     "Code in this directory that was not written here, and what it is.",
     "",
-    "Both files below run on the pages where people sign transactions. They are",
+    "Every file below runs on the pages where people sign transactions. They are",
     "vendored rather than loaded from a CDN because the content policy those",
     "pages are served with allows scripts from this origin and nowhere else,",
     "and that policy is most of what stands between an injected script and a",
@@ -30,6 +30,14 @@
       "source": "https://cdn.jsdelivr.net/npm/@stellar/freighter-api@6.0.1/build/index.min.js",
       "license": "Apache-2.0",
       "sha256": "d797429cf97f9a67f1999910830a89dc01d565aedebafb651a11b1ed003a7e9d"
+    },
+    "qrcode-generator.js": {
+      "package": "qrcode-generator",
+      "version": "1.4.4",
+      "path": "qrcode.js",
+      "source": "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js",
+      "license": "MIT",
+      "sha256": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780"
     }
   }
 }

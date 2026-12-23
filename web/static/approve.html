@@ -82,6 +82,7 @@
   button[disabled] { opacity: 0.6; cursor: not-allowed; }
   button.secondary { color: var(--fg); background: transparent; border: 1px solid var(--line); }
   button.spaced { margin-top: 0.75rem; }
+  canvas.qr { display: block; margin: 0.75rem auto 0; max-width: 100%; height: auto; image-rendering: pixelated; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The refusal box takes focus so a screen reader announces it, which
      also gives it a ring. The ring should be its own colour: an accent-
@@ -165,6 +166,20 @@
       <div class="row"><dt>Sequence</dt><dd id="sequence"></dd></div>
     </dl>
 
+    <section id="payout" hidden>
+      <h2>Bank payout</h2>
+      <p class="note">What the anchor says. Your browser cannot check these from the envelope.</p>
+      <dl>
+        <div class="row"><dt>Anchor</dt><dd id="payoutAnchor" translate="no"></dd></div>
+        <div class="row"><dt>Payee receives</dt><dd id="payoutReceives"></dd></div>
+        <div class="row"><dt>Anchor's fee</dt><dd id="payoutFee"></dd></div>
+        <div class="row"><dt>Rate</dt><dd id="payoutRate"></dd></div>
+        <div class="row"><dt>Rate good until</dt><dd id="payoutExpires"></dd></div>
+        <div class="row" id="payoutStatedRow" hidden><dt>Its record says</dt><dd id="payoutStated"></dd></div>
+        <div class="row"><dt>Anchor reference</dt><dd><code id="payoutReference" translate="no"></code></dd></div>
+      </dl>
+    </section>
+
     <h2>Who has signed</h2>
     <ul class="people" id="signed"></ul>
     <h2>Still to sign</h2>
@@ -187,6 +202,27 @@
       and inside a chat app. Where Freighter is installed, this page signs with
       it in one click.
     </p>
+
+    <div id="phoneOffer" hidden>
+      <h2>Sign on a phone</h2>
+      <p class="note flush" id="phoneNote">
+        Opens this transaction in a Stellar wallet app on your phone, or scan the
+        code from one. The wallet shows it to you again and sends your signature
+        back here; it does not submit anything. The link works once, for a few
+        minutes.
+      </p>
+      <button id="phoneStart" type="button" class="secondary spaced">Sign on a phone</button>
+      <div id="phoneReady" hidden>
+        <button id="phoneOpen" type="button" class="spaced">Open in a wallet app</button>
+        <canvas id="phoneQR" class="qr" role="img"
+                aria-label="QR code of the same link, to scan with a wallet app on a phone"></canvas>
+        <p id="phoneTooBig" class="note" hidden>
+          This transaction is too large for a QR code. Open the link on the phone
+          itself, or copy the envelope below instead.
+        </p>
+      </div>
+      <p id="phoneStatus" class="note" role="status" aria-live="polite" hidden></p>
+    </div>
 
     <h2 id="pasteHeading">Add your signature</h2>
     <p class="note flush" id="envelopeNote">
@@ -224,6 +260,8 @@
 <script src="/static/freighter-api.min.js"></script>
 <script src="/static/wallet.js"></script>
 <script src="/static/outcome.js"></script>
+<script src="/static/qrcode-generator.js"></script>
+<script src="/static/sep7.js"></script>
 <script src="/static/approve.js"></script>
 </body>
 </html>

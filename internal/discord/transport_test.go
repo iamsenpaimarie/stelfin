@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,6 +66,14 @@ type stubAPI struct {
 	mu     sync.Mutex
 	calls  []recordedCall
 	status map[string]int
+	once   []stubbedResponse // answers given once each, in order, first
+}
+
+// stubbedResponse is one answer the stub gives.
+type stubbedResponse struct {
+	status int
+	body   string
+	header map[string]string
 }
 
 type recordedCall struct {
@@ -88,13 +98,20 @@ func newStubAPI(t *testing.T) *stubAPI {
 		if code == 0 {
 			code = s.status["*"]
 		}
+		answer := stubbedResponse{status: code, body: `{}`}
+		if len(s.once) > 0 {
+			answer, s.once = s.once[0], s.once[1:]
+		}
 		s.mu.Unlock()
 
-		if code == 0 {
-			code = http.StatusOK
+		if answer.status == 0 {
+			answer.status = http.StatusOK
 		}
-		w.WriteHeader(code)
-		_, _ = io.WriteString(w, `{}`)
+		for k, v := range answer.header {
+			w.Header().Set(k, v)
+		}
+		w.WriteHeader(answer.status)
+		_, _ = io.WriteString(w, answer.body)
 	}))
 	t.Cleanup(s.server.Close)
 	return s
@@ -104,6 +121,14 @@ func (s *stubAPI) failAll(code int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.status["*"] = code
+}
+
+// answerOnce queues an answer for the next call, whatever it is. Queued answers
+// are given in order, one call each, before the standing behaviour.
+func (s *stubAPI) answerOnce(r stubbedResponse) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.once = append(s.once, r)
 }
 
 func (s *stubAPI) recorded() []recordedCall {
@@ -790,6 +815,395 @@ func TestSendSplitsAReplyTooLongForOneMessage(t *testing.T) {
 		}
 		if body.Flags&flagSuppressEmbeds == 0 {
 			t.Errorf("followup %d would unfurl links (flags %d)", i, body.Flags)
+		}
+	}
+}
+
+func TestParseDiscordFixtures(t *testing.T) {
+	type want struct {
+		name         string
+		msgCount     int
+		dedupeID     string
+		command      string
+		args         string
+		userID       string
+		handle       string
+		spaceID      string
+		threadID     string
+		isDM         bool
+		options      map[string]string
+		roles        []string
+		isSpaceAdmin bool
+	}
+	cases := []want{
+		{
+			name:     "01-ping.json",
+			msgCount: 0,
+			dedupeID: "discord:000000000000000000",
+		},
+		{
+			name:         "02-guild-command-string.json",
+			msgCount:     1,
+			dedupeID:     "discord:100000000000000001",
+			command:      "send",
+			args:         "",
+			userID:       "420000000000000000",
+			handle:       "ada",
+			spaceID:      "111111111111111111",
+			threadID:     "222222222222222222",
+			isDM:         false,
+			options:      map[string]string{"amount": "100", "token": "USDC"},
+			roles:        []string{"400000000000000001"},
+			isSpaceAdmin: true,
+		},
+		{
+			name:         "03-guild-command-integer.json",
+			msgCount:     1,
+			dedupeID:     "discord:100000000000000002",
+			command:      "send",
+			args:         "USDC",
+			userID:       "420000000000000001",
+			handle:       "bob",
+			spaceID:      "111111111111111111",
+			threadID:     "222222222222222222",
+			isDM:         false,
+			options:      map[string]string{"amount": "50", "token": "USDC"},
+			roles:        []string{},
+			isSpaceAdmin: false,
+		},
+		{
+			name:         "04-guild-command-user.json",
+			msgCount:     1,
+			dedupeID:     "discord:100000000000000003",
+			command:      "send",
+			args:         "USDC",
+			userID:       "420000000000000002",
+			handle:       "dave",
+			spaceID:      "111111111111111111",
+			threadID:     "222222222222222222",
+			isDM:         false,
+			options:      map[string]string{"amount": "25", "token": "USDC", "to": "430000000000000000"},
+			roles:        []string{"400000000000000002"},
+			isSpaceAdmin: true,
+		},
+		{
+			name:         "05-dm-command-string.json",
+			msgCount:     1,
+			dedupeID:     "discord:100000000000000004",
+			command:      "balance",
+			args:         "",
+			userID:       "420000000000000003",
+			handle:       "eve",
+			spaceID:      "555555555555555555",
+			threadID:     "555555555555555555",
+			isDM:         true,
+			options:      map[string]string{},
+			roles:        []string{},
+			isSpaceAdmin: false,
+		},
+		{
+			name:     "06-autocomplete.json",
+			msgCount: 0,
+			dedupeID: "discord:100000000000000005",
+		},
+		{
+			name:     "07-button-interaction.json",
+			msgCount: 0,
+			dedupeID: "discord:100000000000000006",
+		},
+		{
+			name:     "08-command-from-bot.json",
+			msgCount: 0,
+			dedupeID: "discord:100000000000000007",
+		},
+		{
+			name:     "09-modal-interaction.json",
+			msgCount: 0,
+			dedupeID: "discord:100000000000000008",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := os.ReadFile(filepath.Join("testdata", tc.name))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+			sg := newSigner(t)
+			api := newStubAPI(t)
+			tr := newTransport(t, sg, api)
+			d, err := tr.Parse(body)
+			if err != nil {
+				t.Fatalf("Parse(%s): %v", tc.name, err)
+			}
+			if len(d.Messages) != tc.msgCount {
+				t.Fatalf("%s: got %d messages, want %d", tc.name, len(d.Messages), tc.msgCount)
+			}
+			if tc.msgCount == 0 {
+				if d.Ack.Status != http.StatusOK {
+					t.Errorf("%s: ack status = %d, want 200", tc.name, d.Ack.Status)
+				}
+				return
+			}
+			m := d.Messages[0]
+			if m.DedupeID != tc.dedupeID {
+				t.Errorf("%s: DedupeID = %q, want %q", tc.name, m.DedupeID, tc.dedupeID)
+			}
+			if m.Command != tc.command {
+				t.Errorf("%s: Command = %q, want %q", tc.name, m.Command, tc.command)
+			}
+			if m.Args != tc.args {
+				t.Errorf("%s: Args = %q, want %q", tc.name, m.Args, tc.args)
+			}
+			if m.Actor.UserID != tc.userID {
+				t.Errorf("%s: Actor.UserID = %q, want %q", tc.name, m.Actor.UserID, tc.userID)
+			}
+			if m.Actor.Handle != tc.handle {
+				t.Errorf("%s: Actor.Handle = %q, want %q", tc.name, m.Actor.Handle, tc.handle)
+			}
+			if m.Conversation.SpaceID != tc.spaceID {
+				t.Errorf("%s: Conversation.SpaceID = %q, want %q", tc.name, m.Conversation.SpaceID, tc.spaceID)
+			}
+			if m.Conversation.ThreadID != tc.threadID {
+				t.Errorf("%s: Conversation.ThreadID = %q, want %q", tc.name, m.Conversation.ThreadID, tc.threadID)
+			}
+			if strconv.FormatBool(m.Conversation.IsDM) != strconv.FormatBool(tc.isDM) {
+				t.Errorf("%s: Conversation.IsDM = %v, want %v", tc.name, m.Conversation.IsDM, tc.isDM)
+			}
+			if fmt.Sprintf("%v", m.Options) != fmt.Sprintf("%v", tc.options) {
+				t.Errorf("%s: Options = %v, want %v", tc.name, m.Options, tc.options)
+			}
+			if fmt.Sprintf("%v", m.Actor.Roles) != fmt.Sprintf("%v", tc.roles) {
+				t.Errorf("%s: Actor.Roles = %v, want %v", tc.name, m.Actor.Roles, tc.roles)
+			}
+			if fmt.Sprintf("%v", m.Actor.IsSpaceAdmin) != fmt.Sprintf("%v", tc.isSpaceAdmin) {
+				t.Errorf("%s: Actor.IsSpaceAdmin = %v, want %v", tc.name, m.Actor.IsSpaceAdmin, tc.isSpaceAdmin)
+			}
+		})
+	}
+}
+
+// fakeRecipients is an address book keyed by owner, as the store's is: asking
+// for one member's names must never surface another's.
+type fakeRecipients struct {
+	byOwner map[string][]string
+	err     error
+	asked   []string
+}
+
+func (f *fakeRecipients) SavedRecipientNames(
+	_ context.Context, _ chat.Channel, spaceID, ownerRef string,
+) ([]string, error) {
+	f.asked = append(f.asked, ownerRef)
+	if spaceID == "unregistered" {
+		return nil, nil
+	}
+	return f.byOwner[ownerRef], f.err
+}
+
+func autocompleteInteraction(command, option, typed, userID string) []byte {
+	body, _ := json.Marshal(map[string]any{
+		"id":         "ac-1",
+		"type":       interactionAutocomplete,
+		"token":      "interaction-token",
+		"guild_id":   "222222222222222222",
+		"channel_id": "333333333333333333",
+		"data": map[string]any{
+			"name": command,
+			"options": []map[string]any{
+				{"name": option, "type": optionTypeString, "value": typed, "focused": true},
+			},
+		},
+		"member": map[string]any{
+			"user": map[string]any{"id": userID, "username": "ada"},
+		},
+	})
+	return body
+}
+
+func autocompleteTransport(t *testing.T, r Recipients) *Transport {
+	t.Helper()
+	s := newSigner(t)
+	api := newStubAPI(t)
+	tr, err := New(Config{
+		PublicKey: hex.EncodeToString(s.public), BotToken: testBotToken,
+		ApplicationID: testAppID, APIURL: api.server.URL, HTTPClient: api.server.Client(),
+		Now: s.now, Recipients: r,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return tr
+}
+
+// suggestions parses a delivery and returns the choice values, failing unless
+// it is a direct autocomplete response that queued no work.
+func suggestions(t *testing.T, tr *Transport, body []byte) []string {
+	t.Helper()
+	d, err := tr.Parse(body)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(d.Messages) != 0 {
+		t.Fatalf("autocomplete queued %d messages; it has nothing to run", len(d.Messages))
+	}
+	var resp struct {
+		Type int `json:"type"`
+		Data struct {
+			Choices []struct{ Name, Value string } `json:"choices"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(d.Ack.Body, &resp); err != nil {
+		t.Fatalf("decode ack: %v", err)
+	}
+	if resp.Type != responseAutocomplete {
+		t.Fatalf("response type = %d, want %d (a direct autocomplete result, not a deferral)",
+			resp.Type, responseAutocomplete)
+	}
+	if !strings.Contains(string(d.Ack.Body), `"choices":[`) {
+		t.Fatalf("choices must be present as a list, even when empty: %s", d.Ack.Body)
+	}
+	out := []string{}
+	for _, c := range resp.Data.Choices {
+		if c.Name != c.Value {
+			t.Errorf("choice %q has value %q; label and value are the saved name", c.Name, c.Value)
+		}
+		out = append(out, c.Value)
+	}
+	return out
+}
+
+func TestAutocompleteOffersOnlyTheInvokersOwnNames(t *testing.T) {
+	book := &fakeRecipients{byOwner: map[string][]string{
+		"discord:1": {"mum", "landlord"},
+		"discord:2": {"mallory", "mum-of-b"},
+	}}
+	tr := autocompleteTransport(t, book)
+
+	got := suggestions(t, tr, autocompleteInteraction("pay", "to", "", "1"))
+	if strings.Join(got, ",") != "mum,landlord" {
+		t.Errorf("member 1 got %v", got)
+	}
+	for _, name := range suggestions(t, tr, autocompleteInteraction("pay", "to", "m", "1")) {
+		if name == "mallory" || name == "mum-of-b" {
+			t.Errorf("member 1 was offered member 2's name %q", name)
+		}
+	}
+	for _, owner := range book.asked {
+		if owner != "discord:1" {
+			t.Errorf("looked up %q; only the invoker's names may be read", owner)
+		}
+	}
+}
+
+func TestAutocompleteMatchesByPrefix(t *testing.T) {
+	tr := autocompleteTransport(t, &fakeRecipients{byOwner: map[string][]string{
+		"discord:1": {"Mum", "mumbai office", "grandmum", "landlord"},
+	}})
+	got := suggestions(t, tr, autocompleteInteraction("pay", "to", "mum", "1"))
+	if strings.Join(got, ",") != "Mum,mumbai office" {
+		t.Errorf("prefix \"mum\" gave %v, want the case-insensitive prefix matches only", got)
+	}
+	if got := suggestions(t, tr, autocompleteInteraction("pay", "to", "zzz", "1")); len(got) != 0 {
+		t.Errorf("no match gave %v", got)
+	}
+}
+
+func TestAutocompleteStopsAtTwentyFiveChoices(t *testing.T) {
+	var names []string
+	for i := range 40 {
+		names = append(names, fmt.Sprintf("payee %02d", i))
+	}
+	tr := autocompleteTransport(t, &fakeRecipients{byOwner: map[string][]string{"discord:1": names}})
+	if got := suggestions(t, tr, autocompleteInteraction("pay", "to", "payee", "1")); len(got) != 25 {
+		t.Errorf("got %d choices, want Discord's limit of 25", len(got))
+	}
+}
+
+func TestAutocompleteAnswersEmptyForAnythingElse(t *testing.T) {
+	book := &fakeRecipients{
+		byOwner: map[string][]string{"discord:1": {"mum"}},
+	}
+	tr := autocompleteTransport(t, book)
+
+	cases := map[string][]byte{
+		"unknown option":      autocompleteInteraction("pay", "amount", "m", "1"),
+		"unknown command":     autocompleteInteraction("balance", "to", "m", "1"),
+		"member with nothing": autocompleteInteraction("pay", "to", "", "99"),
+	}
+	for name, body := range cases {
+		if got := suggestions(t, tr, body); len(got) != 0 {
+			t.Errorf("%s: got %v, want an empty list", name, got)
+		}
+	}
+
+	unregistered := autocompleteInteraction("pay", "to", "m", "1")
+	unregistered = bytes.Replace(unregistered, []byte("222222222222222222"), []byte("unregistered"), 1)
+	if got := suggestions(t, tr, unregistered); len(got) != 0 {
+		t.Errorf("unregistered space: got %v", got)
+	}
+
+	failing := autocompleteTransport(t, &fakeRecipients{err: errors.New("db down")})
+	if got := suggestions(t, failing, autocompleteInteraction("pay", "to", "", "1")); len(got) != 0 {
+		t.Errorf("failed lookup: got %v", got)
+	}
+	if got := suggestions(t, autocompleteTransport(t, nil), autocompleteInteraction("pay", "to", "", "1")); len(got) != 0 {
+		t.Errorf("no address book: got %v", got)
+	}
+}
+
+func TestAutocompleteRespondsDirectlyNotDeferred(t *testing.T) {
+	tr := autocompleteTransport(t, &fakeRecipients{byOwner: map[string][]string{"discord:1": {"mum"}}})
+	d, err := tr.Parse(autocompleteInteraction("pay", "to", "m", "1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var resp struct{ Type int }
+	_ = json.Unmarshal(d.Ack.Body, &resp)
+	if resp.Type == responseDeferredEphemeral || resp.Type != responseAutocomplete {
+		t.Errorf("type = %d; autocomplete has no message to edit later and must answer in the response", resp.Type)
+	}
+	if len(d.Messages) != 0 {
+		t.Error("autocomplete must not enter the command pipeline")
+	}
+}
+
+func TestComponentsAndModalsAreStillRefused(t *testing.T) {
+	tr := autocompleteTransport(t, nil)
+	for _, typ := range []int{3, 5} {
+		body, _ := json.Marshal(map[string]any{"id": "x", "type": typ})
+		d, err := tr.Parse(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(d.Ack.Body), "stelfin does not handle that yet.") {
+			t.Errorf("type %d: %s", typ, d.Ack.Body)
+		}
+	}
+}
+
+func TestRegisterCommandsMarksAutocompleteOptions(t *testing.T) {
+	api := newStubAPI(t)
+	tr := newTransport(t, newSigner(t), api)
+	err := tr.RegisterCommands(context.Background(), []chat.Command{{
+		Name: "pay", Description: "pay", MinRole: chat.RoleProposer,
+		Options: []chat.Option{
+			{Name: "amount", Description: "how much", Type: chat.OptString, Required: true},
+			{Name: "to", Description: "who", Type: chat.OptString, Required: true, Autocomplete: true},
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var registered []struct {
+		Options []map[string]any `json:"options"`
+	}
+	if err := json.Unmarshal(api.recorded()[0].Body, &registered); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range registered[0].Options {
+		want := o["name"] == "to"
+		if got, _ := o["autocomplete"].(bool); got != want {
+			t.Errorf("option %v autocomplete = %v, want %v", o["name"], got, want)
 		}
 	}
 }
