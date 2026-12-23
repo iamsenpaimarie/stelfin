@@ -34,6 +34,7 @@ import (
 	"github.com/stelfin/stelfin/internal/config"
 	"github.com/stelfin/stelfin/internal/discord"
 	"github.com/stelfin/stelfin/internal/money"
+	"github.com/stelfin/stelfin/internal/slack"
 	"github.com/stelfin/stelfin/internal/telegram"
 	"github.com/stelfin/stelfin/ledger"
 	"github.com/stelfin/stelfin/ledger/store"
@@ -45,6 +46,10 @@ import (
 // Run loads configuration from the environment and serves until the process is
 // signalled or the HTTP server fails.
 func Run(log *slog.Logger) error {
+	// Before Load, so a misspelt required variable is named alongside the
+	// "missing" error it causes.
+	warnUnknownVariables(log, os.Environ())
+
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -168,12 +173,19 @@ func Run(log *slog.Logger) error {
 	// reply containing an authority link may not be posted where bystanders can
 	// read it, and that rule should not depend on which platforms are enabled.
 	var enabled []chat.Transport
+	var tg *telegram.Transport
 	if cfg.HasTelegram() {
-		tg, err := telegram.New(telegram.Config{
+		webhookURL := telegramWebhookURL(cfg.BaseURL)
+		if cfg.TelegramPoll {
+			webhookURL = ""
+		}
+		var err error
+		tg, err = telegram.New(telegram.Config{
 			Token:         cfg.TelegramBotToken,
 			WebhookSecret: cfg.TelegramWebhookSecret,
 			APIURL:        cfg.TelegramAPIURL,
-			WebhookURL:    telegramWebhookURL(cfg.BaseURL),
+			WebhookURL:    webhookURL,
+			Poll:          cfg.TelegramPoll,
 		})
 		if err != nil {
 			return err
@@ -191,6 +203,18 @@ func Run(log *slog.Logger) error {
 			return err
 		}
 		enabled = append(enabled, dc)
+	}
+	if cfg.HasSlack() {
+		sl, err := slack.New(slack.Config{
+			SigningSecret: cfg.SlackSigningSecret,
+			BotToken:      cfg.SlackBotToken,
+			APIURL:        cfg.SlackAPIURL,
+			Log:           log,
+		})
+		if err != nil {
+			return err
+		}
+		enabled = append(enabled, sl)
 	}
 	transports, err := chat.NewRegistry(cfg.BaseURL, enabled...)
 	if err != nil {
@@ -416,6 +440,14 @@ func Run(log *slog.Logger) error {
 	go func() {
 		defer ingesting.Done()
 		prepareTransports(ctx, transports, router.Commands(), prepareBackoffMin, log)
+		if tg != nil && cfg.TelegramPoll && ctx.Err() == nil {
+			log.Warn("STELFIN_TELEGRAM_POLL is enabled: pulling Telegram updates via getUpdates (local development only)")
+			if err := tg.Poll(ctx, func(pctx context.Context, m chat.Inbound) {
+				server.HandleInbound(pctx, chat.Telegram, m)
+			}); err != nil && !errors.Is(err, context.Canceled) {
+				log.Error("telegram polling stopped", "error", err)
+			}
+		}
 	}()
 	go func() {
 		ingesting.Wait()

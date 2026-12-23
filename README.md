@@ -162,6 +162,9 @@ descriptions; the essentials:
 | `STELFIN_TELEGRAM_BOT_TOKEN`     | No       | Telegram bot token. Required together with the webhook secret.                          |
 | `STELFIN_TELEGRAM_WEBHOOK_SECRET`| No       | Echoed back on every delivery — Telegram does not sign, so this authenticates it. ≥32. stelfin registers the webhook itself at start. |
 | `STELFIN_TELEGRAM_API_URL`       | No       | Bot API root, for a self-hosted Bot API server. https, or this machine.                 |
+| `STELFIN_SLACK_SIGNING_SECRET`   | No       | Slack app signing secret. Verifies each delivery. Required with the bot token.          |
+| `STELFIN_SLACK_BOT_TOKEN`        | No       | Slack bot token (`xoxb-…`). Setup: docs/running-locally.md.                             |
+| `STELFIN_SLACK_API_URL`          | No       | Overrides Slack's Web API root, for a proxy or a test.                                  |
 | `STELFIN_DISCORD_PUBLIC_KEY`     | No       | Application public key. Verifies the Ed25519 signature on each delivery.                |
 | `STELFIN_DISCORD_BOT_TOKEN`      | No       | Discord bot token. Required with the public key and application id.                     |
 | `STELFIN_DISCORD_APPLICATION_ID` | No       | Application snowflake, for followups and command registration.                          |
@@ -254,9 +257,9 @@ rather than an error.
 | `internal/app`      | Wires everything above together and runs it.                |
 | `cmd/stelfind`      | Server entrypoint, configured through the environment.      |
 | `cmd/stelfin-dev`   | The same server for a laptop: embedded Postgres, `.env`.    |
-| `cmd/stelfinctl`    | The operator's tool: list workspaces, suspend or resume one. |
+| `cmd/stelfinctl`    | The operator's tool: list workspaces, suspend or resume one, check the configuration, show ingestion cursors. |
 | `connector/`        | The connector model and guard (`egress`, `mcpclient`, `sheets`, `webhook`). |
-| `mcp/`              | stelfin as an MCP server at `POST /mcp`: read, and a tier that can only draft. |
+| `mcp/`              | stelfin as an MCP server at `POST /mcp`: read, and a tier that can only draft. [Connecting an agent](docs/mcp.md). |
 | `e2e/`              | The whole flow against live testnet (`make e2e`).           |
 
 ## Documentation
@@ -265,6 +268,8 @@ rather than an error.
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | [docs/running-locally.md](docs/running-locally.md) | Running it on a laptop, connecting a Telegram bot, and the flow command by command. |
 | [docs/architecture.md](docs/architecture.md) | The seams, the data model, the build sequence — and everything still left to do. |
+| [docs/threat-model.md](docs/threat-model.md) | Assets, actors, trust boundaries (STRIDE), enforcing code and tests, and accepted risks. |
+| [docs/codebase-tour.md](docs/codebase-tour.md) | One payment walked through the code, function by function, with a glossary of the Stellar terms. |
 
 ## Contributing
 
