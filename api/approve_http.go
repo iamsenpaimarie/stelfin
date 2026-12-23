@@ -2,10 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/stelfin/stelfin/chat"
 	"github.com/stelfin/stelfin/ledger/store"
 )
 
@@ -18,20 +21,20 @@ func (s *Server) handleProposal(w http.ResponseWriter, r *http.Request) {
 
 	view, err := s.svc.LoadProposal(r.Context(), scope, id)
 	if err != nil {
-		s.writeError(w, err)
+		s.writeError(w, r, err)
 		return
 	}
 	body := proposalBody(view, s.cfg.NetworkPassphrase)
 	payout, err := s.svc.PayoutForProposal(r.Context(), scope, id)
 	if err != nil {
-		s.writeError(w, err)
+		s.writeError(w, r, err)
 		return
 	}
 	if payout == nil {
-		s.writeJSON(w, http.StatusOK, body)
+		s.writeJSON(w, r, http.StatusOK, body)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, withPayout(body, *payout))
+	s.writeJSON(w, r, http.StatusOK, withPayout(body, *payout))
 }
 
 type approveRequest struct {
@@ -60,10 +63,10 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 	// only an audit note — one the token already carries.
 	view, err := s.svc.Approve(r.Context(), scope, id, req.SignedXDR, 0)
 	if err != nil {
-		s.writeError(w, err)
+		s.writeError(w, r, err)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, proposalBody(view, s.cfg.NetworkPassphrase))
+	s.writeJSON(w, r, http.StatusOK, proposalBody(view, s.cfg.NetworkPassphrase))
 }
 
 // handleExecute submits a proposal that has reached its threshold.
@@ -79,10 +82,10 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 
 	result, err := s.svc.ExecuteProposal(r.Context(), scope, id, 0)
 	if err != nil {
-		s.writeError(w, err)
+		s.writeError(w, r, err)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{
+	s.writeJSON(w, r, http.StatusOK, map[string]any{
 		"hash":   result.Hash,
 		"ledger": result.Ledger,
 	})
@@ -103,7 +106,7 @@ func (s *Server) authoriseApprove(
 	}
 	scope, id, err := s.cfg.Approvals.Verify(token)
 	if err != nil {
-		s.log.Warn("approve token refused", "error", err)
+		s.logFor(r.Context()).Warn("approve token refused", "error", err)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return Scope{}, 0, false
 	}
@@ -118,7 +121,7 @@ func (s *Server) authoriseApprove(
 // server about what the signature commits to, which is the one thing it must
 // not do.
 func proposalBody(view *ProposalView, networkPassphrase string) map[string]any {
-	return map[string]any{
+	body := map[string]any{
 		"id":                 int64(view.Proposal.ID),
 		"xdr":                view.Proposal.XDR,
 		"hash":               view.Proposal.Hash,
@@ -134,6 +137,60 @@ func proposalBody(view *ProposalView, networkPassphrase string) map[string]any {
 		"missing":            view.Missing,
 		"ready":              view.Ready(),
 	}
+	// Only when the treasury has a policy. A treasury with none is held to the
+	// network's weight alone, and an empty object would read as a policy that
+	// asks for nothing.
+	if view.Policy != nil {
+		body["policy"] = policyBody(view.Policy)
+	}
+	return body
+}
+
+// policyBody is what the treasury's approval policy asks of a proposal, and how
+// much of it the proposal has, for the approve page to show.
+func policyBody(c *PolicyCheck) map[string]any {
+	role := ""
+	if c.Role != chat.RoleNone {
+		role = c.Role.String()
+	}
+	unlisted := c.Unlisted
+	if unlisted == nil {
+		unlisted = []string{}
+	}
+	return map[string]any{
+		"version":      c.Version,
+		"signers":      c.Signers,
+		"have_signers": c.HaveSigners,
+		"role":         role,
+		"have_role":    c.HaveRole,
+		"unlisted":     unlisted,
+		"met":          c.Met(),
+		"blocked":      blockedSentence(c.Blocked),
+	}
+}
+
+// blockedSentence says why a policy refuses a payment outright, in words for
+// the person looking at it. It is worded from the error's type and fields and
+// never from its message, which is written for logs and may change.
+func blockedSentence(err error) string {
+	if err == nil {
+		return ""
+	}
+	var hold *PayeeOnHoldError
+	if errors.As(err, &hold) {
+		if hold.Until.IsZero() {
+			return fmt.Sprintf("%s (%s) is a new payee on hold, with no date it can be paid from yet.",
+				hold.Payee.Name, hold.Payee.Address)
+		}
+		return fmt.Sprintf("%s (%s) is a new payee on hold, and can be paid from %s.",
+			hold.Payee.Name, hold.Payee.Address, hold.Until.UTC().Format(time.RFC3339))
+	}
+	var unlisted *PayeeNotListedError
+	if errors.As(err, &unlisted) {
+		return fmt.Sprintf("%s is not on this treasury's payee list, and the policy refuses payments to anyone who is not.",
+			unlisted.Address)
+	}
+	return "The treasury's approval policy refuses this payment."
 }
 
 // withPayout adds what the anchor said about a payout. Unlike everything else
