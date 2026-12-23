@@ -95,7 +95,14 @@ by position in that order when it has no headings.
 ```bash
 STELFIN_DATABASE_URL=… go run ./cmd/stelfinctl orgs
 STELFIN_DATABASE_URL=… go run ./cmd/stelfinctl suspend 7     # and: resume 7
+STELFIN_DATABASE_URL=… go run ./cmd/stelfinctl ingestion   # how far each stream has read
+go run ./cmd/stelfinctl config check   # validate the environment, print it redacted
 ```
+
+`config check` loads the configuration exactly as the server does and prints it
+with every secret reduced to whether it is set. It exits 1 with the validation
+error when something is wrong, and it never connects to the database, so it can
+run in a deploy pipeline before the database is reachable.
 
 Or, without a restart: set `STELFIN_READONLY_FILE=/run/stelfin/readonly`, and
 `touch` that file to stop everything, `rm` it to resume.
@@ -105,6 +112,32 @@ deployment. It takes effect on the next message. To stop everything at once, set
 `STELFIN_READONLY=true` in the server's environment and restart it.
 
 ## Connect a real Telegram bot
+
+### Local development without a tunnel (long polling)
+
+For local development with your own throwaway bot, you can opt into Telegram's
+`getUpdates` long polling instead of setting up a public https tunnel:
+
+1. Create a throwaway bot with [@BotFather](https://t.me/BotFather) and copy its token.
+   Leave **group privacy on**.
+2. In `.env` (keeping the default `STELFIN_BASE_URL=http://localhost:8080`):
+
+   ```bash
+   STELFIN_TELEGRAM_BOT_TOKEN=<token>
+   STELFIN_TELEGRAM_POLL=true
+   ```
+
+3. `make dev`. At start stelfin clears any webhook on that bot (`deleteWebhook`),
+   pulls updates with `getUpdates`, and feeds each update through the same
+   parsing and command pipeline as webhooks.
+
+**Development aid only.** `STELFIN_TELEGRAM_POLL=true` is refused on the public
+network (`STELFIN_NETWORK=public`) and refused whenever `STELFIN_BASE_URL` is
+an `https://` URL (webhook mode). Do not share a bot token between a polling
+laptop and a deployed webhook server — calling `deleteWebhook` clears the
+deployment's webhook.
+
+### With a webhook (staging or tunnel)
 
 A webhook needs a public https URL, so this needs a tunnel to your machine.
 
@@ -196,6 +229,7 @@ leaves out are run as `/stelfin <command>`.
 | anyone | `/save mum G…`, `/saved`, `/forget mum` | Names for addresses, private to whoever saved them: "send 5 to mum". |
 | anyone | `/send 5 to mum` | The same as writing the sentence. On Discord, the only way to. |
 | an admin | `/statement`, `/statement 2026-11`, `/statement 2026-Q4`, `/statement 2026-11-01 to 2026-11-15` | A link to download the treasury's statement for the period as CSV: each movement in and out, and the opening and closing balance in each asset. Last month if no period is given. The link lasts 15 minutes, and stops working if the admin who asked stops being one. |
+| an admin | `/history`, `/history before:…` | The treasury's ten latest movements, newest first: when, in or out, how much of what, who was on the other side (named as `/statement` names them) and the start of the transaction hash. A full page ends with the `before:` that pages back. |
 | an admin | `/limits payment 5000 daily 20000` | Ceilings on what is put to this treasury's signers. `/limits` shows them. |
 | anyone with a role | `/policy` | The treasury's approval policy: tiers, the payee list and when each payee can be paid, the rule for anyone not listed, the hold on new payees, and where it is enforced. |
 | an admin | `/policy tier 10000 signers 2`, `/policy tier 50000 role admin`, `/policy tier 10000 off` | Asks the treasury's signers to put a tier in force, or drop one. A link to a page where they sign the whole new version; nothing changes until they have, with the weight a payment takes. |
@@ -204,7 +238,7 @@ leaves out are run as `/stelfin <command>`.
 | an admin | `/connect` | A code that adds another server or group to this workspace. |
 | a space admin | `/connect <code>` | In the new space: joins it to the workspace the code came from. |
 | a member with two accounts | `/link_code`, then `/claim <code>` | From the account with a wallet, then the other: one member, both platforms. |
-| an admin | `/agent-token <label>` | A read-only token for an outside agent, over MCP at `POST /mcp`. Shown once. |
+| an admin | `/agent-token <label>` | A read-only token for an outside agent, over MCP at `POST /mcp`. Shown once. [Connecting an agent](mcp.md). |
 | an admin | `/agent-tokens`, `/agent-revoke <n>` | List them, and withdraw one. |
 | an admin | `/connector add payroll sheets` | Registers a connector. Grants it nothing. Kinds: sheets, mcp, webhook. |
 | an admin | `/connector setup rates` | A page where an MCP server's or webhook's address and token are entered — never in chat. |
@@ -240,6 +274,7 @@ sign their own call; stelfin pays the fee.
 | a proposer | `/rules timelock:2d limit:50 window:1d` | Proposes changing the rules. What is not named stays as it is. |
 | a voter | `/spend 20 to G…` | Pays out on their signature alone, up to the allowance the voters set. None, by default. |
 | anyone with a role | `/proposals` | Each treasury's proposals. A contract numbers its own. |
+| anyone with a role | `/proposals 12` | What happened to proposal #12, in order: who created it, who signed, and how it ended. |
 
 With both kinds of treasury in one workspace, a command about a numbered
 proposal is asked which: `treasury:ops`. On Discord that is an option of the
